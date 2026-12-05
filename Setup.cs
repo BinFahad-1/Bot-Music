@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,12 +20,12 @@ internal static class Setup
             if (!first) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (MessageBox.Show("Install Duck Studio for this Windows user? Internet access is needed to download Node.js and the bot dependencies.",
+            if (MessageBox.Show("Install Duck Studio for this Windows user?",
                     "Duck Studio Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
 
             using (var window = new Form { Text = "Duck Studio Setup", Width = 445, Height = 148,
                 StartPosition = FormStartPosition.CenterScreen, ControlBox = false }) {
-                window.Controls.Add(new Label { Text = "Installing Duck Studio and its dependencies…",
+                window.Controls.Add(new Label { Text = "Installing Duck Studio…",
                     Left = 20, Top = 19, Width = 388, Height = 25 });
                 window.Controls.Add(new ProgressBar { Left = 20, Top = 50, Width = 388, Height = 18,
                     Style = ProgressBarStyle.Marquee });
@@ -54,16 +55,18 @@ internal static class Setup
                 using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
                 using (var output = File.Create(Path.Combine(InstallPath, name))) input.CopyTo(output);
             }
-            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,
-                @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(InstallPath, "start.ps1") +
-                "\" -InstallOnly -RuntimePath \"" + InstallPath + "\"") {
-                WorkingDirectory = InstallPath, UseShellExecute = false, CreateNoWindow = true,
-            };
-            using (var process = Process.Start(info)) {
-                process.WaitForExit();
-                if (process.ExitCode != 0)
-                    throw new InvalidOperationException("Could not install the dependencies. Check your internet connection and run Setup again.");
+            using (var input = Assembly.GetExecutingAssembly().GetManifestResourceStream("runtime.zip"))
+            using (var archive = new ZipArchive(input, ZipArchiveMode.Read)) {
+                string root = Path.GetFullPath(InstallPath) + Path.DirectorySeparatorChar;
+                foreach (var entry in archive.Entries) {
+                    if (entry.Name.Length == 0) continue;
+                    string destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                    if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Invalid file path in the installer.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                    using (var source = entry.Open())
+                    using (var output = File.Create(destination)) source.CopyTo(output);
+                }
             }
         }
     }
