@@ -57,6 +57,8 @@ jobs:
             if (!$resource -or !$resource.Length) { throw "Missing resource $name" }
             $resource.Dispose()
           }
+          Copy-Item $app,bot.mjs -Destination $runtime
+          [IO.Compression.ZipFile]::CreateFromDirectory($runtime, (Join-Path (Get-Location).Path 'DuckStudio-Portable.zip'))
           $hash = (Get-FileHash DuckStudio-Setup.exe).Hash.ToLowerInvariant()
           Set-Content -Encoding ascii SHA256.txt "$hash  DuckStudio-Setup.exe"
       - name: Publish GitHub release
@@ -65,5 +67,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag DuckStudio-Setup.exe SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows x64 installer with Node.js and bot dependencies included. Internet is needed for Discord and music playback.'
+          gh release create $tag DuckStudio-Setup.exe DuckStudio-Portable.zip SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows x64. For the portable version, extract the entire ZIP and open DuckStudio.exe. Both downloads include Node.js and bot dependencies.'
           exit $LASTEXITCODE
