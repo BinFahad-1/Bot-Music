@@ -1,0 +1,1 @@
+{"name":"discord-music","private":true,"type":"module","scripts":{"start":"node bot.mjs"},"dependencies":{"discord.js":"14.25.1","@discordjs/voice":"0.19.2","@ffmpeg-installer/ffmpeg":"1.1.0","opusscript":"0.0.8"}}
