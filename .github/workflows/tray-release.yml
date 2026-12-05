@@ -1,0 +1,26 @@
+name: Build Duck Studio Tray
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tray-release.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Compile the tray app
+        shell: powershell
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.Net.Http.dll /r:Microsoft.CSharp.dll '/win32icon:Duck Studio Black.ico' '/out:DuckStudio-Tray.exe' Tray.cs
+          exit $LASTEXITCODE
+      - name: Publish the tray app
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create tray-v1.0.0 DuckStudio-Tray.exe --target $env:GITHUB_SHA --latest=false --title 'Duck Studio Tray v1.0.0' --notes 'Run once and save the private Duck Studio link to start the tray controller automatically when you sign into Windows.'
+          exit $LASTEXITCODE
