@@ -30,6 +30,7 @@ sealed class MusicGang : Form
     static string SavedTokenPath { get { return File.Exists(TokenFile) ? TokenFile : LegacyTokenFile; } }
 
     readonly string source;
+    NotifyIcon startupTray;
     readonly TextBox token;
     readonly Label tokenLabel, status, roomName, volumeValue;
     readonly Button power, voice, search, pause, skip, replay, loopTrack, moveRoom;
@@ -541,9 +542,12 @@ sealed class MusicGang : Form
         if (bot.HasExited) {
             bool loginFailed = current.StartsWith("Discord login failed");
             string retryToken = loginFailed ? null : pendingToken;
-            string message = loginFailed ? "Sign-in failed. Enter your bot token." :
+            string message = loginFailed ? (current.EndsWith("TokenInvalid", StringComparison.Ordinal) ?
+                "Discord rejected the bot token." : "Could not sign in to Discord.") :
                 current == "Invite required" ? "Invite this bot to your Discord server first." :
                 current == "Server selection required" ? "This bot is in multiple servers. Set DISCORD_GUILD_ID." :
+                current.StartsWith("Command registration failed:", StringComparison.Ordinal) ?
+                    "Discord setup failed (" + current.Substring("Command registration failed:".Length).Trim() + ")" :
                 "The bot stopped before it was ready";
             Finish(message, loginFailed || retryToken != null);
             if (retryToken != null) token.Text = retryToken;
@@ -1057,6 +1061,31 @@ sealed class MusicGang : Form
         AcceptButton = power;
     }
 
+    void EnableStartupTray()
+    {
+        var menu = new ContextMenuStrip();
+        EventHandler open = delegate {
+            ShowInTaskbar = true;
+            Show();
+            WindowState = FormWindowState.Normal;
+            Activate();
+        };
+        menu.Items.Add("Open Duck Studio", null, open);
+        menu.Items.Add("Exit", null, delegate { Close(); });
+        startupTray = new NotifyIcon {
+            Icon = Icon ?? SystemIcons.Application, Text = "Duck Studio", ContextMenuStrip = menu, Visible = true
+        };
+        startupTray.DoubleClick += open;
+        Shown += delegate {
+            if (!File.Exists(SavedTokenPath)) return;
+            BeginInvoke((Action)delegate { ShowInTaskbar = false; Hide(); });
+        };
+        Resize += delegate {
+            if (WindowState == FormWindowState.Minimized) { ShowInTaskbar = false; Hide(); }
+        };
+        FormClosed += delegate { startupTray.Dispose(); menu.Dispose(); };
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -1065,7 +1094,10 @@ sealed class MusicGang : Form
             if (!first) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MusicGang(args.Length == 1 ? args[0] : AppDomain.CurrentDomain.BaseDirectory));
+            bool background = Installed && args.Length == 1 && args[0] == "--background";
+            var window = new MusicGang(args.Length == 1 && !background ? args[0] : AppDomain.CurrentDomain.BaseDirectory);
+            if (background) window.EnableStartupTray();
+            Application.Run(window);
         }
     }
 }

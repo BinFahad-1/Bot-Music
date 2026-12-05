@@ -1114,9 +1114,12 @@ client.once('clientReady', async () => {
   try {
     let ownerId;
     if (control) {
-      const { owner } = await client.application.fetch();
-      ownerId = owner?.ownerId ?? owner?.id;
-      if (!ownerId) throw new Error('Could not identify the Discord application owner.');
+      try {
+        const { owner } = await client.application.fetch();
+        ownerId = owner?.ownerId ?? owner?.id;
+      } catch (error) {
+        console.error('Could not look up application owner:', error.code ?? error.name);
+      }
     }
     if (!guildId) {
       const servers = client.guilds.cache;
@@ -1143,7 +1146,7 @@ client.once('clientReady', async () => {
     startRemotePlayer(guild);
     startDiscordPlayer(guild);
     if (control) {
-      startDesktopControls(guild, ownerId);
+      startDesktopControls(guild, ownerId ?? guild.ownerId);
       reportStatus('Ready');
     }
     try {

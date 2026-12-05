@@ -20,7 +20,7 @@ internal static class Setup
             if (!first) return;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (MessageBox.Show("Install Duck Studio for this Windows user?",
+            if (MessageBox.Show("Install Duck Studio and start it automatically when you sign in to Windows?",
                     "Duck Studio Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
 
             using (var window = new Form { Text = "Duck Studio Setup", Width = 445, Height = 148,
@@ -32,7 +32,7 @@ internal static class Setup
                 window.Shown += async delegate {
                     try {
                         await Task.Run((Action)Install);
-                        CreateShortcut();
+                        CreateShortcuts();
                         Process.Start(new ProcessStartInfo(Path.Combine(InstallPath, "DuckStudio.exe")) {
                             WorkingDirectory = InstallPath, UseShellExecute = true,
                         });
@@ -71,14 +71,18 @@ internal static class Setup
         }
     }
 
-    static void CreateShortcut()
+    static void CreateShortcuts()
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        dynamic shortcut = shell.CreateShortcut(Path.Combine(desktop, "Duck Studio.lnk"));
-        shortcut.TargetPath = Path.Combine(InstallPath, "DuckStudio.exe");
-        shortcut.WorkingDirectory = InstallPath;
-        shortcut.IconLocation = shortcut.TargetPath + ",0";
-        shortcut.Save();
+        string startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        foreach (string folder in new[] { desktop, startup }) {
+            dynamic shortcut = shell.CreateShortcut(Path.Combine(folder, "Duck Studio.lnk"));
+            shortcut.TargetPath = Path.Combine(InstallPath, "DuckStudio.exe");
+            if (folder == startup) shortcut.Arguments = "--background";
+            shortcut.WorkingDirectory = InstallPath;
+            shortcut.IconLocation = shortcut.TargetPath + ",0";
+            shortcut.Save();
+        }
     }
 }
