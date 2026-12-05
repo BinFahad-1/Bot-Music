@@ -16,7 +16,10 @@ sealed class MusicGang : Form
     static readonly Color Muted = Color.FromArgb(165, 164, 158);
     static readonly Color Accent = Color.FromArgb(240, 210, 120);
     static readonly Color CardColor = Color.FromArgb(24, 24, 26);
-    static readonly string Runtime = Path.Combine(Path.GetTempPath(), "the-gangs-music-bot");
+    static readonly bool Installed = Path.GetFileName(Application.ExecutablePath)
+        .Equals("DuckStudio.exe", StringComparison.OrdinalIgnoreCase);
+    static readonly string Runtime = Installed ? AppDomain.CurrentDomain.BaseDirectory :
+        Path.Combine(Path.GetTempPath(), "the-gangs-music-bot");
     static readonly string BundledNode = @"C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1123-915-0_26.1123.915.0_x64__3k8sg7r9htsxt\dependencies\node\bin\node.exe";
     static readonly string TokenFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Duck Studio", "discord-token.bin");
@@ -78,7 +81,7 @@ sealed class MusicGang : Form
         DoubleBuffered = true;
 
         Controls.Add(TextLabel("Duck Studio", 28, 14, 350, 55, 31, Ink, FontStyle.Bold));
-        Controls.Add(TextLabel("the gangs", 31, 70, 250, 21, 12, Muted, FontStyle.Regular));
+        Controls.Add(TextLabel(Installed ? "Discord Music" : "the gangs", 31, 70, 250, 21, 12, Muted, FontStyle.Regular));
         status = TextLabel("Starting…", 815, 15, 258, 29, 10, Accent, FontStyle.Bold);
         Controls.Add(status);
 
@@ -498,13 +501,13 @@ sealed class MusicGang : Form
             return;
         }
         try {
-            File.Copy(Path.Combine(source, "bot.mjs"), Path.Combine(Runtime, "bot.mjs"), true);
+            if (!Installed) File.Copy(Path.Combine(source, "bot.mjs"), Path.Combine(Runtime, "bot.mjs"), true);
             statusFile = Path.Combine(Runtime, "gui-" + Guid.NewGuid().ToString("N") + ".status");
             var info = new ProcessStartInfo(GetNode(), "bot.mjs") {
                 WorkingDirectory = Runtime, UseShellExecute = false, CreateNoWindow = true
             };
             info.EnvironmentVariables["DISCORD_TOKEN"] = secret;
-            info.EnvironmentVariables["DISCORD_GUILD_ID"] = "1014293793618534400";
+            if (!Installed) info.EnvironmentVariables["DISCORD_GUILD_ID"] = "1014293793618534400";
             info.EnvironmentVariables["MUSIC_BOT_STATUS_FILE"] = statusFile;
             info.EnvironmentVariables["MUSIC_BOT_CONTROL"] = statusFile;
             bot = Process.Start(info);

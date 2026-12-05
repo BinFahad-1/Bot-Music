@@ -964,11 +964,11 @@ client.on('interactionCreate', interaction => {
 client.once('clientReady', async () => {
   try {
     if (!guildId) {
-      const matching = client.guilds.cache.filter(guild => normalizeName(guild.name) === 'the gangs');
-      if (matching.size !== 1) {
-        throw new Error('Expected one server named the gangs. Enter its Server ID when starting the bot.');
-      }
-      guildId = matching.first().id;
+      const servers = client.guilds.cache;
+      const matching = servers.filter(guild => normalizeName(guild.name) === 'the gangs');
+      const selected = servers.size === 1 ? servers.first() : matching.size === 1 ? matching.first() : undefined;
+      if (!selected) throw new Error('Invite the bot to one server, or set DISCORD_GUILD_ID.');
+      guildId = selected.id;
     }
     const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId);
     startDiscordPlayer(guild);

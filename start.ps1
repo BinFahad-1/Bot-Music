@@ -1,9 +1,11 @@
-param([switch]$UseDefaultServer)
+param([switch]$UseDefaultServer, [switch]$InstallOnly, [string]$RuntimePath)
 
 $ErrorActionPreference = 'Stop'
-$botRuntime = Join-Path $env:TEMP 'the-gangs-music-bot'
+$botRuntime = if ($RuntimePath) { $RuntimePath } else { Join-Path $env:TEMP 'the-gangs-music-bot' }
 [void][System.IO.Directory]::CreateDirectory($botRuntime)
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bot.mjs'), (Join-Path $PSScriptRoot 'package.json') -Destination $botRuntime -Force
+if ($PSScriptRoot -ne $botRuntime) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'bot.mjs'), (Join-Path $PSScriptRoot 'package.json') -Destination $botRuntime -Force
+}
 Push-Location -LiteralPath $botRuntime
 try {
     $node = Get-Command node.exe -ErrorAction SilentlyContinue
@@ -13,7 +15,7 @@ try {
     if ($node -and $npm -and [version]((& $node.Source --version).TrimStart('v')) -ge [version]'22.12.0') {
         $nodePath = $node.Source
         $npmPath = $npm.Source
-    } elseif ($node -or (Test-Path -LiteralPath $bundledNode)) {
+    } elseif (-not $InstallOnly -and ($node -or (Test-Path -LiteralPath $bundledNode))) {
         $nodePath = if ($node) { $node.Source } else { $bundledNode }
         $npmDirectory = Join-Path $botRuntime '.npm-runtime'
         $npmCli = Join-Path $npmDirectory 'package\bin\npm-cli.js'
@@ -77,6 +79,7 @@ try {
         & $npmPath install --no-audit --no-fund
     }
     if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+    if ($InstallOnly) { return }
     $serverId = if ($UseDefaultServer) { '' } else { (Read-Host 'Discord Server ID (Enter to use the gangs)').Trim() }
     if ($serverId -and $serverId -notmatch '^\d{17,20}$') { throw 'Invalid Discord server ID.' }
     $Host.UI.RawUI.WindowTitle = 'The Gangs Music Bot - Paste token here'
