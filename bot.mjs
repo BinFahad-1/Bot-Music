@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createWriteStream, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
@@ -768,11 +768,21 @@ button:disabled{opacity:.65}#status{min-height:3em;overflow-wrap:anywhere}
 <button>Play</button></form><p id="message" role="status"></p></main><script src="/duck.js"></script></html>`;
 
 const remoteScript = `
+const linkKey = location.hash.slice(1);
+if (linkKey) {
+  sessionStorage.setItem('duck-invite', linkKey);
+  history.replaceState(null, '', location.pathname);
+}
+const inviteKey = sessionStorage.getItem('duck-invite');
 async function request(action, link) {
-  const response = await fetch('/player', action ? {
-    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Duck-Control': '1'},
-    body: JSON.stringify({action, link})
-  } : undefined);
+  const headers = {};
+  if (inviteKey) headers['X-Duck-Invite'] = inviteKey;
+  if (action) {
+    headers['Content-Type'] = 'application/json';
+    headers['X-Duck-Control'] = '1';
+  }
+  const response = await fetch('/player', { headers, method: action ? 'POST' : 'GET',
+    body: action ? JSON.stringify({action, link}) : undefined });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   return data;
@@ -807,12 +817,14 @@ setInterval(refresh, 2000);
 function startRemotePlayer(guild) {
   const settingsPath = join(process.cwd(), 'remote-control.json');
   if (!existsSync(settingsPath)) return;
-  let roomId, allowed;
+  let roomId, allowed, inviteHash;
   try {
     const settings = JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, ''));
     roomId = settings.voiceChannelId;
-    allowed = new Set(settings.allowedLogins.map(login => login.trim().toLowerCase()).filter(Boolean));
-    if (!/^\d{17,20}$/.test(roomId) || !allowed.size) throw new Error('Missing room or users.');
+    allowed = new Set((settings.allowedLogins ?? []).map(login => login.trim().toLowerCase()).filter(Boolean));
+    if (typeof settings.inviteSha256 === 'string' && /^[a-f0-9]{64}$/i.test(settings.inviteSha256))
+      inviteHash = Buffer.from(settings.inviteSha256, 'hex');
+    if (!/^\d{17,20}$/.test(roomId) || (!allowed.size && !inviteHash)) throw new Error('Missing room or users.');
   } catch {
     console.error('Duck Studio remote settings are invalid.');
     return;
@@ -826,7 +838,7 @@ function startRemotePlayer(guild) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
     const login = req.headers['tailscale-user-login'];
-    if (typeof login !== 'string' || !allowed.has(login.toLowerCase()))
+    if (typeof login !== 'string' || !login)
       return json(res, 403, { error: 'This Duck Studio link is private.' });
     const room = guild.channels.cache.get(roomId);
     if (req.method === 'GET' && req.url === '/') {
@@ -838,6 +850,11 @@ function startRemotePlayer(guild) {
       return res.end(remoteScript);
     }
     if (req.url !== '/player') return json(res, 404, { error: 'Page not found.' });
+    const invite = req.headers['x-duck-invite'];
+    const validInvite = inviteHash && typeof invite === 'string' && /^[a-f0-9]{64}$/i.test(invite) &&
+      timingSafeEqual(inviteHash, createHash('sha256').update(invite).digest());
+    if (!allowed.has(login.toLowerCase()) && !validInvite)
+      return json(res, 403, { error: 'The Duck Studio invitation is missing or invalid.' });
     if (!canJoin(room)) return json(res, 503, { error: 'The bot cannot access the configured voice room.' });
     const state = session?.channelId === roomId ? session : undefined;
     if (req.method === 'GET')
