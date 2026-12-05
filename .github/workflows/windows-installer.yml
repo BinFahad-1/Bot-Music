@@ -20,29 +20,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $dist = 'https://nodejs.org/dist/latest-v24.x'
           $checksums = (Invoke-WebRequest "$dist/SHASUMS256.txt" -UseBasicParsing).Content
-          $match = [regex]::Match($checksums, '(?m)^([0-9a-f]{64})\s+(node-v24\.[0-9]+\.[0-9]+-win-x64\.zip)\r? Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          $app = Join-Path $env:RUNNER_TEMP 'DuckStudio.exe'
-          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll '/win32icon:Duck Studio Black.ico' "/out:$app" MusicGang.cs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll '/win32icon:Duck Studio Black.ico' '/out:DuckStudio-Setup.exe' "/resource:$app,DuckStudio.exe" '/resource:bot.mjs,bot.mjs' "/resource:$runtimeZip,runtime.zip" '/resource:package.json,package.json' '/resource:start.ps1,start.ps1' Setup.cs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $setup = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path DuckStudio-Setup.exe).Path))
-          foreach ($name in 'DuckStudio.exe','bot.mjs','package.json','start.ps1','runtime.zip') {
-            $resource = $setup.GetManifestResourceStream($name)
-            if (!$resource -or !$resource.Length) { throw "Missing resource $name" }
-            $resource.Dispose()
-          }
-          $hash = (Get-FileHash DuckStudio-Setup.exe).Hash.ToLowerInvariant()
-          Set-Content -Encoding ascii SHA256.txt "$hash  DuckStudio-Setup.exe"
-      - name: Publish GitHub release
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag DuckStudio-Setup.exe SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows x64 installer with Node.js and bot dependencies included. Internet is needed for Discord and music playback.'
-          exit $LASTEXITCODE
-)
+          $match = [regex]::Match($checksums, '(?m)^([0-9a-f]{64})\s+(node-v24\.[0-9]+\.[0-9]+-win-x64\.zip)\r?$')
           if (!$match.Success) { throw 'Could not locate official Windows x64 Node.js.' }
           $file = $match.Groups[2].Value
           $zip = Join-Path $env:RUNNER_TEMP $file
@@ -71,10 +49,10 @@ jobs:
           $app = Join-Path $env:RUNNER_TEMP 'DuckStudio.exe'
           & $compiler /nologo /target:winexe /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll '/win32icon:Duck Studio Black.ico' "/out:$app" MusicGang.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll '/win32icon:Duck Studio Black.ico' '/out:DuckStudio-Setup.exe' "/resource:$app,DuckStudio.exe" '/resource:bot.mjs,bot.mjs' '/resource:package.json,package.json' '/resource:start.ps1,start.ps1' Setup.cs
+          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll '/win32icon:Duck Studio Black.ico' '/out:DuckStudio-Setup.exe' "/resource:$app,DuckStudio.exe" '/resource:bot.mjs,bot.mjs' "/resource:$runtimeZip,runtime.zip" '/resource:package.json,package.json' '/resource:start.ps1,start.ps1' Setup.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $setup = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path DuckStudio-Setup.exe).Path))
-          foreach ($name in 'DuckStudio.exe','bot.mjs','package.json','start.ps1') {
+          foreach ($name in 'DuckStudio.exe','bot.mjs','package.json','start.ps1','runtime.zip') {
             $resource = $setup.GetManifestResourceStream($name)
             if (!$resource -or !$resource.Length) { throw "Missing resource $name" }
             $resource.Dispose()
@@ -87,5 +65,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
-          gh release create $tag DuckStudio-Setup.exe SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows installer. Run DuckStudio-Setup.exe, then enter your own Discord bot token in the app.'
+          gh release create $tag DuckStudio-Setup.exe SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows x64 installer with Node.js and bot dependencies included. Internet is needed for Discord and music playback.'
           exit $LASTEXITCODE
