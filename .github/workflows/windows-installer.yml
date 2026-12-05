@@ -1,0 +1,42 @@
+name: Build Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-installer.yml'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build and verify installer
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node --check bot.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $app = Join-Path $env:RUNNER_TEMP 'DuckStudio.exe'
+          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll '/win32icon:Duck Studio Black.ico' "/out:$app" MusicGang.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler /nologo /target:winexe /codepage:65001 /r:System.Windows.Forms.dll /r:Microsoft.CSharp.dll '/win32icon:Duck Studio Black.ico' '/out:DuckStudio-Setup.exe' "/resource:$app,DuckStudio.exe" '/resource:bot.mjs,bot.mjs' '/resource:package.json,package.json' '/resource:start.ps1,start.ps1' Setup.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path DuckStudio-Setup.exe).Path))
+          foreach ($name in 'DuckStudio.exe','bot.mjs','package.json','start.ps1') {
+            $resource = $setup.GetManifestResourceStream($name)
+            if (!$resource -or !$resource.Length) { throw "Missing resource $name" }
+            $resource.Dispose()
+          }
+          $hash = (Get-FileHash DuckStudio-Setup.exe).Hash.ToLowerInvariant()
+          Set-Content -Encoding ascii SHA256.txt "$hash  DuckStudio-Setup.exe"
+      - name: Publish GitHub release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v1.0.$env:GITHUB_RUN_NUMBER"
+          gh release create $tag DuckStudio-Setup.exe SHA256.txt --target $env:GITHUB_SHA --title "Duck Studio $tag" --notes 'Windows installer. Run DuckStudio-Setup.exe, then enter your own Discord bot token in the app.'
+          exit $LASTEXITCODE
