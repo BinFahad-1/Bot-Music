@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createWriteStream, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -751,6 +752,140 @@ function startDiscordPlayer(guild) {
   }, 750).unref();
 }
 
+const remotePage = `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bin Fahad – Duck Studio</title>
+<style>
+body{background:#151418;color:#faf4e8;font:17px system-ui;max-width:36rem;margin:12vh auto;padding:0 1.25rem}
+main{background:#242127;border:1px solid #524a45;border-radius:1rem;padding:1.5rem}
+form{display:flex;gap:.5rem;margin-top:1rem}input{min-width:0;flex:1;padding:.7rem;font:inherit;border-radius:.5rem}
+button{background:#f0d278;color:#231b0d;border:0;border-radius:.5rem;padding:.65rem .85rem;margin:.2rem;font:inherit;cursor:pointer}
+button:disabled{opacity:.65}#status{min-height:3em;overflow-wrap:anywhere}
+</style><main><h1>Bin Fahad – Duck Studio</h1><p id="status" role="status">Connecting…</p>
+<div><button data-action="join">Join</button><button data-action="leave">Leave</button>
+<button data-action="pause">Pause / resume</button><button data-action="skip">Skip</button></div>
+<form><input type="url" name="link" aria-label="Song link" placeholder="YouTube or SoundCloud link" required>
+<button>Play</button></form><p id="message" role="status"></p></main><script src="/duck.js"></script></html>`;
+
+const remoteScript = `
+async function request(action, link) {
+  const response = await fetch('/player', action ? {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Duck-Control': '1'},
+    body: JSON.stringify({action, link})
+  } : undefined);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+const status = document.querySelector('#status');
+const message = document.querySelector('#message');
+async function refresh() {
+  try {
+    const state = await request();
+    status.textContent = (state.joined ? 'In ' : 'Ready to join ') + state.room +
+      (state.track ? ' · ' + state.track : '');
+  } catch (error) { status.textContent = error.message; }
+}
+async function action(name, link) {
+  const buttons = [...document.querySelectorAll('button')];
+  buttons.forEach(button => button.disabled = true);
+  try { await request(name, link); message.textContent = ''; }
+  catch (error) { message.textContent = error.message; }
+  finally { buttons.forEach(button => button.disabled = false); await refresh(); }
+}
+document.querySelectorAll('[data-action]').forEach(button => {
+  button.onclick = () => action(button.dataset.action);
+});
+document.querySelector('form').onsubmit = event => {
+  event.preventDefault();
+  action('play', new FormData(event.target).get('link'));
+};
+void refresh();
+setInterval(refresh, 2000);
+`;
+
+function startRemotePlayer(guild) {
+  const settingsPath = join(process.cwd(), 'remote-control.json');
+  if (!existsSync(settingsPath)) return;
+  let roomId, allowed;
+  try {
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, ''));
+    roomId = settings.voiceChannelId;
+    allowed = new Set(settings.allowedLogins.map(login => login.trim().toLowerCase()).filter(Boolean));
+    if (!/^\d{17,20}$/.test(roomId) || !allowed.size) throw new Error('Missing room or users.');
+  } catch {
+    console.error('Duck Studio remote settings are invalid.');
+    return;
+  }
+  const json = (res, code, value) => {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(value));
+  };
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+    const login = req.headers['tailscale-user-login'];
+    if (typeof login !== 'string' || !allowed.has(login.toLowerCase()))
+      return json(res, 403, { error: 'This Duck Studio link is private.' });
+    const room = guild.channels.cache.get(roomId);
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(remotePage);
+    }
+    if (req.method === 'GET' && req.url === '/duck.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      return res.end(remoteScript);
+    }
+    if (req.url !== '/player') return json(res, 404, { error: 'Page not found.' });
+    if (!canJoin(room)) return json(res, 503, { error: 'The bot cannot access the configured voice room.' });
+    const state = session?.channelId === roomId ? session : undefined;
+    if (req.method === 'GET')
+      return json(res, 200, { room: room.name, joined: Boolean(state?.ready), track: state?.current?.name });
+    if (req.method !== 'POST' || req.headers['x-duck-control'] !== '1' ||
+        req.headers['content-type'] !== 'application/json')
+      return json(res, 405, { error: 'Invalid player request.' });
+    try {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 2048) return json(res, 413, { error: 'Request too large.' });
+        chunks.push(chunk);
+      }
+      const { action, link } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      // Reload after reading the request body because desktop and Discord controls share the player.
+      if (session && session.channelId !== roomId)
+        return json(res, 409, { error: 'The bot is busy in another voice room.' });
+      if (action === 'join') {
+        const active = session ?? connect(guild, room);
+        await entersState(active.connection, VoiceConnectionStatus.Ready, 10_000);
+      } else if (action === 'leave') {
+        if (session) close(session);
+      } else if (!session?.ready) {
+        return json(res, 409, { error: 'Press Join first.' });
+      } else if (action === 'play') {
+        const track = typeof link === 'string' && musicLink(link);
+        if (!track) return json(res, 400, { error: 'Enter a public YouTube or SoundCloud link.' });
+        if (session.queue.length >= 20) return json(res, 409, { error: 'The queue is full.' });
+        session.queue.push(track);
+        next(session);
+      } else if (action === 'skip') {
+        if (!skipTrack(session)) return json(res, 409, { error: 'There is no next song.' });
+      } else if (action === 'pause') {
+        if (session.player.state.status === AudioPlayerStatus.Paused) session.player.unpause();
+        else if (!session.player.pause()) return json(res, 409, { error: 'There is no song to pause.' });
+      } else return json(res, 400, { error: 'Unknown player action.' });
+      json(res, 200, { ok: true });
+    } catch {
+      json(res, 400, { error: 'The player could not complete this request.' });
+    }
+  });
+  server.on('error', error => console.error('Duck Studio remote player failed:', error.code ?? error.name));
+  server.listen(38765, '127.0.0.1');
+  server.unref();
+}
+
 function connect(guild, channel) {
   const player = createAudioPlayer({ behaviors: { maxMissedFrames: 250 } });
   const connection = joinVoiceChannel({
@@ -988,6 +1123,7 @@ client.once('clientReady', async () => {
       guildId = selected.id;
     }
     const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId);
+    startRemotePlayer(guild);
     startDiscordPlayer(guild);
     if (control) {
       startDesktopControls(guild, ownerId);
