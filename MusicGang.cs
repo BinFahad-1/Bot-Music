@@ -540,8 +540,13 @@ sealed class MusicGang : Form
         catch (IOException) { }
         if (bot.HasExited) {
             bool loginFailed = current.StartsWith("Discord login failed");
-            Finish(loginFailed ? "Sign-in failed. Enter your bot token." :
-                "The bot stopped before it was ready", loginFailed);
+            string retryToken = loginFailed ? null : pendingToken;
+            string message = loginFailed ? "Sign-in failed. Enter your bot token." :
+                current == "Invite required" ? "Invite this bot to your Discord server first." :
+                current == "Server selection required" ? "This bot is in multiple servers. Set DISCORD_GUILD_ID." :
+                "The bot stopped before it was ready";
+            Finish(message, loginFailed || retryToken != null);
+            if (retryToken != null) token.Text = retryToken;
         } else if (current == "Ready") {
             SaveConnectedToken();
             RefreshVoice();

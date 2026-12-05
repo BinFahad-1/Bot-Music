@@ -222,7 +222,7 @@ async function searchYouTube(query) {
     });
 }
 
-function startDesktopControls(guild) {
+function startDesktopControls(guild, ownerId) {
   if (!control) return;
   let lastSnapshot = '';
   let busy = false;
@@ -248,10 +248,7 @@ function startDesktopControls(guild) {
     return queueIds.get(track);
   }
   function userVoice() {
-    return guild.voiceStates.cache.find(voice => {
-      const username = voice.member?.user.username.toLowerCase();
-      return username === 'm9ly.' || username === 'm9ly';
-    });
+    return guild.voiceStates.cache.get(ownerId);
   }
 
   function cacheAvatar(url) {
@@ -963,17 +960,37 @@ client.on('interactionCreate', interaction => {
 
 client.once('clientReady', async () => {
   try {
+    let ownerId;
+    if (control) {
+      const { owner } = await client.application.fetch();
+      ownerId = owner?.ownerId ?? owner?.id;
+      if (!ownerId) throw new Error('Could not identify the Discord application owner.');
+    }
     if (!guildId) {
       const servers = client.guilds.cache;
+      if (!servers.size) {
+        reportStatus('Invite required');
+        client.destroy();
+        process.exitCode = 1;
+        return;
+      }
       const matching = servers.filter(guild => normalizeName(guild.name) === 'the gangs');
-      const selected = servers.size === 1 ? servers.first() : matching.size === 1 ? matching.first() : undefined;
-      if (!selected) throw new Error('Invite the bot to one server, or set DISCORD_GUILD_ID.');
+      const owned = servers.filter(guild => guild.ownerId === ownerId);
+      const selected = servers.size === 1 ? servers.first() : owned.size === 1 ? owned.first() :
+        !control && matching.size === 1 ? matching.first() : undefined;
+      if (!selected) {
+        reportStatus('Server selection required');
+        console.error('Set DISCORD_GUILD_ID to select a server.');
+        client.destroy();
+        process.exitCode = 1;
+        return;
+      }
       guildId = selected.id;
     }
     const guild = client.guilds.cache.get(guildId) ?? await client.guilds.fetch(guildId);
     startDiscordPlayer(guild);
     if (control) {
-      startDesktopControls(guild);
+      startDesktopControls(guild, ownerId);
       reportStatus('Ready');
     }
     try {
